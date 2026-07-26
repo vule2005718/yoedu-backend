@@ -40,6 +40,17 @@ public class SecurityConfig {
                                         HttpMethod.POST,
                                         "/api/users"
                                 ).hasRole("ADMIN")
+                                .requestMatchers(
+                                        "/api/parents",
+                                        "/api/parents/**",
+                                        "/api/teachers",
+                                        "/api/teachers/**",
+                                        "/api/students",
+                                        "/api/students/**"
+                                ).hasAnyRole(
+                                        "ADMIN",
+                                        "ACADEMIC_STAFF"
+                                )
                                 .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 ->
