@@ -46,7 +46,17 @@ public class SecurityConfig {
                                         "/api/teachers",
                                         "/api/teachers/**",
                                         "/api/students",
-                                        "/api/students/**"
+                                        "/api/students/**",
+                                        "/api/courses",
+                                        "/api/courses/**",
+                                        "/api/rooms",
+                                        "/api/rooms/**",
+                                        "/api/schedule-slots",
+                                        "/api/schedule-slots/**",
+                                        "/api/course-classes",
+                                        "/api/course-classes/**",
+                                        "/api/enrollments",
+                                        "/api/enrollments/**"
                                 ).hasAnyRole(
                                         "ADMIN",
                                         "ACADEMIC_STAFF"
