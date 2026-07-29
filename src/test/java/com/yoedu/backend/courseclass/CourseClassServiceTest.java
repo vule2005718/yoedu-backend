@@ -1,10 +1,14 @@
 package com.yoedu.backend.courseclass;
 
 import com.yoedu.backend.common.error.InvalidBusinessRuleException;
+import com.yoedu.backend.common.error.ResourceConflictException;
 import com.yoedu.backend.course.Course;
 import com.yoedu.backend.course.CourseRepository;
 import com.yoedu.backend.courseclass.dto.CreateCourseClassRequest;
 import com.yoedu.backend.courseclass.dto.CourseClassResponse;
+import com.yoedu.backend.courseclass.dto.UpdateCourseClassStatusRequest;
+import com.yoedu.backend.enrollment.EnrollmentRepository;
+import com.yoedu.backend.enrollment.EnrollmentStatus;
 import com.yoedu.backend.room.Room;
 import com.yoedu.backend.room.RoomRepository;
 import com.yoedu.backend.schedule.ScheduleSlot;
@@ -22,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,6 +56,9 @@ class CourseClassServiceTest {
 
     @Mock
     private EntityManager entityManager;
+
+    @Mock
+    private EnrollmentRepository enrollmentRepository;
 
     @InjectMocks
     private CourseClassService courseClassService;
@@ -190,5 +198,145 @@ class CourseClassServiceTest {
         teacher.setTeacherCode("GV001");
         teacher.setFullName("Tran Minh Anh");
         return teacher;
+    }
+
+    @Test
+    void shouldCloseOpenCourseClass() {
+        CourseClass courseClass =
+                courseClass(CourseClassStatus.OPEN, 2);
+
+        when(courseClassRepository.findById(1L))
+                .thenReturn(Optional.of(courseClass));
+
+        when(courseClassRepository.saveAndFlush(courseClass))
+                .thenReturn(courseClass);
+
+        CourseClassResponse response =
+                courseClassService.updateStatus(
+                        1L,
+                        new UpdateCourseClassStatusRequest(
+                                CourseClassStatus.CLOSED
+                        )
+                );
+
+        assertEquals(CourseClassStatus.CLOSED, response.status());
+
+        verify(courseClassRepository).saveAndFlush(courseClass);
+        verify(entityManager).refresh(courseClass);
+    }
+
+    @Test
+    void shouldOpenClosedCourseClassWhenSeatsAreAvailable() {
+        CourseClass courseClass =
+                courseClass(CourseClassStatus.CLOSED, 2);
+
+        when(courseClassRepository.findById(1L))
+                .thenReturn(Optional.of(courseClass));
+
+        when(enrollmentRepository
+                .countByCourseClass_IdAndStatusIn(
+                        1L,
+                        List.of(
+                                EnrollmentStatus.ACTIVE,
+                                EnrollmentStatus.PAUSED
+                        )
+                ))
+                .thenReturn(1L);
+
+        when(courseClassRepository.saveAndFlush(courseClass))
+                .thenReturn(courseClass);
+
+        CourseClassResponse response =
+                courseClassService.updateStatus(
+                        1L,
+                        new UpdateCourseClassStatusRequest(
+                                CourseClassStatus.OPEN
+                        )
+                );
+
+        assertEquals(CourseClassStatus.OPEN, response.status());
+
+        verify(courseClassRepository).saveAndFlush(courseClass);
+    }
+
+    @Test
+    void shouldRejectOpeningCourseClassWhenNoSeatsAreAvailable() {
+        CourseClass courseClass =
+                courseClass(CourseClassStatus.CLOSED, 2);
+
+        when(courseClassRepository.findById(1L))
+                .thenReturn(Optional.of(courseClass));
+
+        when(enrollmentRepository
+                .countByCourseClass_IdAndStatusIn(
+                        1L,
+                        List.of(
+                                EnrollmentStatus.ACTIVE,
+                                EnrollmentStatus.PAUSED
+                        )
+                ))
+                .thenReturn(2L);
+
+        assertThrows(
+                ResourceConflictException.class,
+                () -> courseClassService.updateStatus(
+                        1L,
+                        new UpdateCourseClassStatusRequest(
+                                CourseClassStatus.OPEN
+                        )
+                )
+        );
+
+        verify(courseClassRepository, never())
+                .saveAndFlush(any(CourseClass.class));
+    }
+
+    @Test
+    void shouldRejectManuallySettingCourseClassToFull() {
+        CourseClass courseClass =
+                courseClass(CourseClassStatus.OPEN, 2);
+
+        when(courseClassRepository.findById(1L))
+                .thenReturn(Optional.of(courseClass));
+
+        assertThrows(
+                InvalidBusinessRuleException.class,
+                () -> courseClassService.updateStatus(
+                        1L,
+                        new UpdateCourseClassStatusRequest(
+                                CourseClassStatus.FULL
+                        )
+                )
+        );
+
+        verify(courseClassRepository, never())
+                .saveAndFlush(any(CourseClass.class));
+    }
+
+    private CourseClass courseClass(
+            CourseClassStatus status,
+            Integer maxStudents
+    ) {
+        CourseClass courseClass = new CourseClass();
+
+        courseClass.setId(1L);
+        courseClass.setClassCode("TOAN8-A");
+        courseClass.setName("Toan lop 8A");
+        courseClass.setCourse(course());
+        courseClass.setRoom(room(25));
+        courseClass.setScheduleSlot(scheduleSlot());
+        courseClass.setMainTeacher(teacher());
+        courseClass.setAssistantTeacher(null);
+        courseClass.setStartDate(LocalDate.of(2026, 8, 1));
+        courseClass.setEndDate(LocalDate.of(2026, 11, 30));
+        courseClass.setMaxStudents(maxStudents);
+        courseClass.setTuitionFee(
+                new BigDecimal("2000000.00")
+        );
+        courseClass.setStatus(status);
+        courseClass.setCreatedAt(LocalDateTime.now());
+        courseClass.setUpdatedAt(LocalDateTime.now());
+
+        return courseClass;
     }
 }

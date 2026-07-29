@@ -1,11 +1,13 @@
 package com.yoedu.backend.enrollment;
 
+import com.yoedu.backend.common.error.InvalidBusinessRuleException;
 import com.yoedu.backend.common.error.ResourceConflictException;
 import com.yoedu.backend.courseclass.CourseClass;
 import com.yoedu.backend.courseclass.CourseClassRepository;
 import com.yoedu.backend.courseclass.CourseClassStatus;
 import com.yoedu.backend.enrollment.dto.CreateEnrollmentRequest;
 import com.yoedu.backend.enrollment.dto.EnrollmentResponse;
+import com.yoedu.backend.enrollment.dto.UpdateEnrollmentStatusRequest;
 import com.yoedu.backend.student.Student;
 import com.yoedu.backend.student.StudentRepository;
 import jakarta.persistence.EntityManager;
@@ -177,5 +179,153 @@ class EnrollmentServiceTest {
         courseClass.setMaxStudents(maxStudents);
         courseClass.setStatus(CourseClassStatus.OPEN);
         return courseClass;
+    }
+
+    private Enrollment enrollment(
+            EnrollmentStatus status,
+            CourseClassStatus classStatus
+    ) {
+        CourseClass courseClass = courseClass(2);
+        courseClass.setStatus(classStatus);
+
+        Enrollment enrollment = new Enrollment();
+        enrollment.setId(1L);
+        enrollment.setStudent(student());
+        enrollment.setCourseClass(courseClass);
+        enrollment.setEnrolledAt(
+                LocalDate.of(2026, 8, 1)
+        );
+        enrollment.setStatus(status);
+        enrollment.setNote("Ghi danh ban dau");
+        enrollment.setCreatedAt(
+                LocalDateTime.of(2026, 8, 1, 8, 0)
+        );
+        enrollment.setUpdatedAt(
+                LocalDateTime.of(2026, 8, 1, 8, 0)
+        );
+
+        return enrollment;
+    }
+
+    @Test
+    void shouldPauseActiveEnrollment() {
+        Enrollment enrollment = enrollment(
+                EnrollmentStatus.ACTIVE,
+                CourseClassStatus.FULL
+        );
+
+        UpdateEnrollmentStatusRequest request =
+                new UpdateEnrollmentStatusRequest(
+                        EnrollmentStatus.PAUSED,
+                        "Bao luu mot thang"
+                );
+
+        when(enrollmentRepository.findById(1L))
+                .thenReturn(Optional.of(enrollment));
+
+        when(enrollmentRepository.saveAndFlush(
+                any(Enrollment.class)
+        )).thenAnswer(invocation ->
+                invocation.getArgument(0)
+        );
+
+        EnrollmentResponse response =
+                enrollmentService.updateStatus(1L, request);
+
+        assertEquals(
+                EnrollmentStatus.PAUSED,
+                response.status()
+        );
+
+        assertEquals(
+                "Bao luu mot thang",
+                response.note()
+        );
+
+        assertEquals(
+                CourseClassStatus.FULL,
+                enrollment.getCourseClass().getStatus()
+        );
+
+        verify(enrollmentRepository)
+                .saveAndFlush(enrollment);
+
+        verify(entityManager)
+                .refresh(enrollment);
+    }
+
+    @Test
+    void shouldDropEnrollmentAndReopenFullClass() {
+        Enrollment enrollment = enrollment(
+                EnrollmentStatus.ACTIVE,
+                CourseClassStatus.FULL
+        );
+
+        UpdateEnrollmentStatusRequest request =
+                new UpdateEnrollmentStatusRequest(
+                        EnrollmentStatus.DROPPED,
+                        "Hoc sinh nghi hoc"
+                );
+
+        when(enrollmentRepository.findById(1L))
+                .thenReturn(Optional.of(enrollment));
+
+        when(enrollmentRepository.saveAndFlush(
+                any(Enrollment.class)
+        )).thenAnswer(invocation ->
+                invocation.getArgument(0)
+        );
+
+        EnrollmentResponse response =
+                enrollmentService.updateStatus(1L, request);
+
+        assertEquals(
+                EnrollmentStatus.DROPPED,
+                response.status()
+        );
+
+        assertEquals(
+                CourseClassStatus.OPEN,
+                enrollment.getCourseClass().getStatus()
+        );
+
+        verify(enrollmentRepository)
+                .saveAndFlush(enrollment);
+
+        verify(entityManager)
+                .refresh(enrollment);
+    }
+
+    @Test
+    void shouldRejectTransitionFromCompletedToActive() {
+        Enrollment enrollment = enrollment(
+                EnrollmentStatus.COMPLETED,
+                CourseClassStatus.CLOSED
+        );
+
+        UpdateEnrollmentStatusRequest request =
+                new UpdateEnrollmentStatusRequest(
+                        EnrollmentStatus.ACTIVE,
+                        "Thu mo lai ghi danh"
+                );
+
+        when(enrollmentRepository.findById(1L))
+                .thenReturn(Optional.of(enrollment));
+
+        assertThrows(
+                InvalidBusinessRuleException.class,
+                () -> enrollmentService.updateStatus(
+                        1L,
+                        request
+                )
+        );
+
+        assertEquals(
+                EnrollmentStatus.COMPLETED,
+                enrollment.getStatus()
+        );
+
+        verify(enrollmentRepository, never())
+                .saveAndFlush(any(Enrollment.class));
     }
 }

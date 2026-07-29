@@ -8,6 +8,7 @@ import com.yoedu.backend.courseclass.CourseClassRepository;
 import com.yoedu.backend.courseclass.CourseClassStatus;
 import com.yoedu.backend.enrollment.dto.CreateEnrollmentRequest;
 import com.yoedu.backend.enrollment.dto.EnrollmentResponse;
+import com.yoedu.backend.enrollment.dto.UpdateEnrollmentStatusRequest;
 import com.yoedu.backend.student.Student;
 import com.yoedu.backend.student.StudentRepository;
 import jakarta.persistence.EntityManager;
@@ -121,6 +122,87 @@ public class EnrollmentService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional
+    public EnrollmentResponse updateStatus(
+            Long id,
+            UpdateEnrollmentStatusRequest request
+    ) {
+        Enrollment enrollment = findEnrollment(id);
+
+        EnrollmentStatus currentStatus = enrollment.getStatus();
+        EnrollmentStatus targetStatus = request.status();
+
+        validateStatusTransition(currentStatus, targetStatus);
+
+        enrollment.setStatus(targetStatus);
+        enrollment.setNote(request.note());
+
+        reopenClassWhenSeatIsReleased(
+                enrollment.getCourseClass(),
+                currentStatus,
+                targetStatus
+        );
+
+        Enrollment savedEnrollment =
+                enrollmentRepository.saveAndFlush(enrollment);
+
+        entityManager.refresh(savedEnrollment);
+
+        return toResponse(savedEnrollment);
+    }
+
+    private void validateStatusTransition(
+            EnrollmentStatus currentStatus,
+            EnrollmentStatus targetStatus
+    ) {
+        if (currentStatus == targetStatus) {
+            throw new InvalidBusinessRuleException(
+                    "Enrollment already has status: " + targetStatus
+            );
+        }
+
+        boolean allowed = switch (currentStatus) {
+            case ACTIVE ->
+                    targetStatus == EnrollmentStatus.PAUSED
+                            || targetStatus == EnrollmentStatus.DROPPED
+                            || targetStatus == EnrollmentStatus.COMPLETED;
+
+            case PAUSED ->
+                    targetStatus == EnrollmentStatus.ACTIVE
+                            || targetStatus == EnrollmentStatus.DROPPED
+                            || targetStatus == EnrollmentStatus.COMPLETED;
+
+            case DROPPED, COMPLETED -> false;
+        };
+
+        if (!allowed) {
+            throw new InvalidBusinessRuleException(
+                    "Cannot change enrollment status from "
+                            + currentStatus
+                            + " to "
+                            + targetStatus
+            );
+        }
+    }
+
+    private void reopenClassWhenSeatIsReleased(
+            CourseClass courseClass,
+            EnrollmentStatus currentStatus,
+            EnrollmentStatus targetStatus
+    ) {
+        boolean wasOccupying =
+                OCCUPYING_STATUSES.contains(currentStatus);
+
+        boolean stillOccupying =
+                OCCUPYING_STATUSES.contains(targetStatus);
+
+        if (wasOccupying
+                && !stillOccupying
+                && courseClass.getStatus() == CourseClassStatus.FULL) {
+            courseClass.setStatus(CourseClassStatus.OPEN);
+        }
     }
 
     private void ensureNotAlreadyEnrolled(

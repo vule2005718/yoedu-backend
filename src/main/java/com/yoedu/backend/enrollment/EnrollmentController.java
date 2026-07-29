@@ -2,15 +2,10 @@ package com.yoedu.backend.enrollment;
 
 import com.yoedu.backend.enrollment.dto.CreateEnrollmentRequest;
 import com.yoedu.backend.enrollment.dto.EnrollmentResponse;
+import com.yoedu.backend.enrollment.dto.UpdateEnrollmentStatusRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.util.List;
@@ -60,6 +55,17 @@ public class EnrollmentController {
                         courseClassId,
                         studentId
                 )
+        );
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<EnrollmentResponse> updateStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody
+            UpdateEnrollmentStatusRequest request
+    ) {
+        return ResponseEntity.ok(
+                enrollmentService.updateStatus(id, request)
         );
     }
 }

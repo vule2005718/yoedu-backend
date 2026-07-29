@@ -7,6 +7,9 @@ import com.yoedu.backend.course.Course;
 import com.yoedu.backend.course.CourseRepository;
 import com.yoedu.backend.courseclass.dto.CreateCourseClassRequest;
 import com.yoedu.backend.courseclass.dto.CourseClassResponse;
+import com.yoedu.backend.courseclass.dto.UpdateCourseClassStatusRequest;
+import com.yoedu.backend.enrollment.EnrollmentRepository;
+import com.yoedu.backend.enrollment.EnrollmentStatus;
 import com.yoedu.backend.room.Room;
 import com.yoedu.backend.room.RoomRepository;
 import com.yoedu.backend.schedule.ScheduleSlot;
@@ -29,6 +32,7 @@ public class CourseClassService {
     private final ScheduleSlotRepository scheduleSlotRepository;
     private final TeacherRepository teacherRepository;
     private final EntityManager entityManager;
+    private final EnrollmentRepository enrollmentRepository;
 
     public CourseClassService(
             CourseClassRepository courseClassRepository,
@@ -36,6 +40,7 @@ public class CourseClassService {
             RoomRepository roomRepository,
             ScheduleSlotRepository scheduleSlotRepository,
             TeacherRepository teacherRepository,
+            EnrollmentRepository enrollmentRepository,
             EntityManager entityManager
     ) {
         this.courseClassRepository = courseClassRepository;
@@ -43,6 +48,7 @@ public class CourseClassService {
         this.roomRepository = roomRepository;
         this.scheduleSlotRepository = scheduleSlotRepository;
         this.teacherRepository = teacherRepository;
+        this.enrollmentRepository = enrollmentRepository;
         this.entityManager = entityManager;
     }
 
@@ -112,6 +118,61 @@ public class CourseClassService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private void validateCourseClassCanBeOpened(
+            CourseClass courseClass
+    ) {
+        long occupiedSeats =
+                enrollmentRepository.countByCourseClass_IdAndStatusIn(
+                        courseClass.getId(),
+                        List.of(
+                                EnrollmentStatus.ACTIVE,
+                                EnrollmentStatus.PAUSED
+                        )
+                );
+
+        if (occupiedSeats >= courseClass.getMaxStudents()) {
+            throw new ResourceConflictException(
+                    "Course class is full and cannot be opened"
+            );
+        }
+    }
+
+    @Transactional
+    public CourseClassResponse updateStatus(
+            Long id,
+            UpdateCourseClassStatusRequest request
+    ) {
+        CourseClass courseClass = findCourseClass(id);
+
+        CourseClassStatus currentStatus = courseClass.getStatus();
+        CourseClassStatus targetStatus = request.status();
+
+        if (currentStatus == targetStatus) {
+            throw new InvalidBusinessRuleException(
+                    "Course class is already in status: " + targetStatus
+            );
+        }
+
+        if (targetStatus == CourseClassStatus.FULL) {
+            throw new InvalidBusinessRuleException(
+                    "FULL status is managed automatically by the system"
+            );
+        }
+
+        if (targetStatus == CourseClassStatus.OPEN) {
+            validateCourseClassCanBeOpened(courseClass);
+        }
+
+        courseClass.setStatus(targetStatus);
+
+        CourseClass savedCourseClass =
+                courseClassRepository.saveAndFlush(courseClass);
+
+        entityManager.refresh(savedCourseClass);
+
+        return toResponse(savedCourseClass);
     }
 
     private void ensureClassCodeIsAvailable(String classCode) {
