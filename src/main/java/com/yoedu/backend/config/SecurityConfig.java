@@ -41,6 +41,16 @@ public class SecurityConfig {
                                         "/api/users"
                                 ).hasRole("ADMIN")
                                 .requestMatchers(
+                                        "/api/attendance",
+                                        "/api/attendance/**"
+                                ).hasAnyRole("ADMIN", "ACADEMIC_STAFF")
+                                .requestMatchers(
+                                        "/api/tuition-payments",
+                                        "/api/tuition-payments/**",
+                                        "/api/reports",
+                                        "/api/reports/**"
+                                ).hasAnyRole("ADMIN", "CASHIER")
+                                .requestMatchers(
                                         "/api/parents",
                                         "/api/parents/**",
                                         "/api/teachers",
